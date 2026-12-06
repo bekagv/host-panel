@@ -9,14 +9,22 @@ usage() {
     exit 2
 }
 
-[[ $EUID == 0 && $# -ge 3 ]] || usage
+fail() {
+    printf '%s\n' "$1" >&2
+    exit 1
+}
+
+[[ $EUID == 0 ]] || fail 'Run the installer with sudo on the staging host.'
+[[ $# -ge 3 ]] || usage
 target=$1
 deploy_user=$2
 keyring=$3
 [[ $deploy_user =~ ^[a-z_][a-z0-9_-]*$ ]] || usage
-deploy_uid=$(id -u "$deploy_user")
-[[ $deploy_uid != 0 ]] || usage
-[[ -s $keyring && -f $keyring ]] || usage
+deploy_uid=$(id -u "$deploy_user" 2>/dev/null) ||
+    fail "SSH deployment account '$deploy_user' does not exist."
+[[ $deploy_uid != 0 ]] || fail 'Use a dedicated non-root SSH deployment account.'
+[[ -s $keyring && -f $keyring ]] ||
+    fail "Public release-signing keyring is missing or empty: $keyring"
 
 case "$target:$#" in
     controller:6)
@@ -24,15 +32,18 @@ case "$target:$#" in
         service=$5
         port=$6
         [[ $app_user =~ ^[a-z_][a-z0-9_-]*$ ]] || usage
-        app_uid=$(id -u "$app_user")
-        [[ $app_uid != 0 ]] || usage
+        app_uid=$(id -u "$app_user" 2>/dev/null) ||
+            fail "Controller application account '$app_user' does not exist."
+        [[ $app_uid != 0 ]] || fail 'Use the existing non-root controller application account.'
         [[ $service =~ ^[A-Za-z0-9][A-Za-z0-9_.@-]*\.service$ ]] || usage
         [[ $port =~ ^[1-9][0-9]{0,4}$ && $port -le 65535 ]] || usage
         [[ -x /usr/bin/php && -x /usr/bin/curl ]] || { echo 'Controller requires /usr/bin/php and curl.' >&2; exit 1; }
         ;;
     node-nj-01:3)
-        node_uid=$(id -u hostnode)
-        [[ $(uname -m) == x86_64 && $node_uid != 0 ]] || usage
+        node_uid=$(id -u hostnode 2>/dev/null) ||
+            fail 'The existing hostnode service account was not found.'
+        [[ $(uname -m) == x86_64 && $node_uid != 0 ]] ||
+            fail 'The node requires Linux amd64 and a non-root hostnode account.'
         ;;
     *) usage ;;
 esac
