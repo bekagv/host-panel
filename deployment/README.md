@@ -5,6 +5,35 @@ protected `main`. Each downloads a prebuilt, signed GitHub release and sends it 
 a dedicated host executor. CI continues to build and test the existing Phase 8.2
 sources. The signing key stays with the release operator.
 
+## Quick install on staging
+
+Start from the root of a reviewed checkout on each staging host. Have the
+dedicated SSH account and the verified **public** release keyring ready. The
+commands below assume the account is `hostdeploy` and the keyring is at
+`/root/host-panel-release.gpg`.
+
+| Host | Run once |
+| --- | --- |
+| Controller | `sudo bash deployment/install-executor.sh controller hostdeploy /root/host-panel-release.gpg www-data php8.4-fpm.service 3000` |
+| Hosting node | `sudo bash deployment/install-executor.sh node-nj-01 hostdeploy /root/host-panel-release.gpg` |
+
+On the controller, use your actual PHP application user, reloadable unit, and
+loopback port in place of the examples `www-data`, `php8.4-fpm.service`, and
+`3000`. The installer checks its prerequisites and sets up the executor,
+keyring, and sudo rule.
+
+1. Add the existing SSH public key with the [restricted SSH command](#install-the-protected-executor).
+2. [Set up the baseline](#adopt-the-release-layout-in-staging-first) on each
+   staging host. If the baseline already serves the active application, skip
+   this step.
+3. With GitHub configured to target **staging hosts**, run **Test Server
+   Connections**, then **Verify signed release on host (dry run)** against a
+   [published signed release](#prepare-and-request-a-release).
+
+Stop after the dry run for installation verification. The installer leaves
+the running applications and release pointers in place. The two manual
+workflows are available after the reviewed workflow definitions reach `main`.
+
 ## Configure GitHub
 
 1. Protect `main` with pull request reviews and required CI checks. Restrict
