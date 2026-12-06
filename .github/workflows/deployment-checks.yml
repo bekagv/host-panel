@@ -1,0 +1,28 @@
+name: Deployment checks
+
+on:
+  pull_request:
+    paths:
+      - 'deployment/**'
+      - '.github/workflows/deploy*.yml'
+      - '.github/workflows/test-connection.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'deployment/**'
+      - '.github/workflows/deploy*.yml'
+      - '.github/workflows/test-connection.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  executor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s deployment -p 'test_*.py' -v
+      - run: find deployment -name '*.sh' -print0 | xargs -0 -n1 bash -n
