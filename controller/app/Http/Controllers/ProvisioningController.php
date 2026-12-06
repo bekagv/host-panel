@@ -1,0 +1,11 @@
+<?php
+namespace App\Http\Controllers;
+use App\Support\Provisioning;
+use App\Models\User;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+class ProvisioningController {
+ public function index(Request $r){$admin=$r->user()->role==='admin';$q=DB::table('account_provisioning as p')->join('placement_reservations as h','h.id','=','p.reservation_id')->join('hosting_nodes as n','n.id','=','p.node_id')->join('users as u','u.id','=','p.user_id')->select('p.*','h.resources','n.name as node_name','u.email');if(!$admin)$q->where('p.user_id',$r->user()->id);return $q->orderByDesc('p.id')->paginate(50)->through(function($p){$p->resources=json_decode($p->resources,true);$p->entitlement_matches=Provisioning::matches(Provisioning::requirements($p->user_id),$p->resources);return $p;});}
+ public function plan(Request $r){abort_unless($r->user()->role==='admin',403);$v=$r->validate(['email'=>'required|email']);$u=User::where('email',strtolower(trim($v['email'])))->where('role','customer')->firstOrFail();return ['message'=>Provisioning::plan($u->id)];}
+ public function confirm(Request $r,int $id){abort_unless($r->user()->role==='admin',403);$r->validate(['confirmed'=>'required|accepted']);return DB::transaction(function()use($r,$id){$p=DB::table('account_provisioning')->find($id);abort_unless($p,404);$u=User::lockForUpdate()->findOrFail($p->user_id);abort_unless($u->hasVerifiedEmail()&&$u->role==='customer',409,'Customer verification required');$n=DB::table('hosting_nodes')->lockForUpdate()->find($p->node_id);$h=DB::table('placement_reservations')->lockForUpdate()->find($p->reservation_id);$p=DB::table('account_provisioning')->lockForUpdate()->find($id);abort_unless($p->state==='awaiting_local_setup'&&!$h->released_at&&!$n->revoked&&!$n->maintenance&&Provisioning::matches(Provisioning::requirements($p->user_id),json_decode($h->resources,true)),409,'Review reservation or entitlement');DB::table('account_provisioning')->where('id',$id)->update(['state'=>'local_skeleton_confirmed','confirmed_at'=>now(),'updated_at'=>now()]);DB::table('audit_events')->insert(['actor_id'=>$r->user()->id,'action'=>'provisioning.local_confirmed','details'=>json_encode(['id'=>$id])]);return ['ok'=>true];},5);}
+}

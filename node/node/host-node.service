@@ -1,0 +1,17 @@
+[Unit]
+Description=Hosting node monitoring agent
+After=network-online.target
+Wants=network-online.target
+[Service]
+User=hostnode
+Group=hostnode
+Environment=XDG_CONFIG_HOME=/var/lib/hostnode
+ExecStart=/usr/local/bin/host-node run
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+[Install]
+WantedBy=multi-user.target

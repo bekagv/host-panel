@@ -1,0 +1,78 @@
+name: Phase 8.2 build and test
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, develop]
+    paths: ['controller/**', 'node/**', '.github/workflows/ci.yml']
+  pull_request:
+    paths: ['controller/**', 'node/**', '.github/workflows/ci.yml']
+permissions:
+  contents: read
+jobs:
+  controller:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: controller
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, pdo_mysql, dom, xml, curl, sodium
+          tools: composer:v2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate and install PHP dependencies
+        run: |
+          composer validate --no-check-publish
+          composer install --no-interaction --prefer-dist
+          find app bootstrap database routes tests -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Run helper tests
+        run: |
+          for test in entitlement cluster placement provisioning websites; do php "tests/$test.php"; done
+      - name: Build frontend
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+      - name: Package tracked controller source and compiled frontend
+        run: |
+          git archive --format=zip --output="$RUNNER_TEMP/controller.zip" HEAD:controller
+          zip -r "$RUNNER_TEMP/controller.zip" public/build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hosting-phase82-controller
+          path: ${{ runner.temp }}/controller.zip
+  node:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: node/agent/go.mod
+          cache: false
+      - name: Test and build agent
+        working-directory: node/agent
+        run: |
+          go test ./...
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o "$RUNNER_TEMP/host-node" .
+      - name: Validate provisioning scripts
+        run: |
+          find node/node -name '*.sh' -print0 | xargs -0 -n1 bash -n
+          python3 -m py_compile node/node/deploy-website.py
+      - name: Package node source and binary
+        run: |
+          git archive --format=zip --output="$RUNNER_TEMP/node.zip" HEAD:node
+          cd "$RUNNER_TEMP"
+          zip node.zip host-node
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hosting-phase82-node
+          path: ${{ runner.temp }}/node.zip
