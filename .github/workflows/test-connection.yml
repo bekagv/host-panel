@@ -1,4 +1,3 @@
-
 name: Test Server Connections
 
 on:
@@ -9,76 +8,23 @@ permissions:
 
 jobs:
   connectivity:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-
+    timeout-minutes: 5
     strategy:
       fail-fast: false
       matrix:
-        target:
-          - controller
-          - node-nj-01
-
+        target: [controller, node-nj-01]
     environment: ${{ matrix.target }}
-
     steps:
-      - name: Configure and verify SSH
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Probe protected executor
         env:
           SSH_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
           KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
           SSH_HOST: ${{ vars.SSH_HOST }}
           SSH_PORT: ${{ vars.SSH_PORT }}
           SSH_USER: ${{ vars.SSH_USER }}
-        run: |
-          set -euo pipefail
-          install -d -m 700 "$HOME/.ssh"
-
-          if [ -z "$SSH_KEY" ]; then
-    echo "::error::SSH_PRIVATE_KEY secret is missing"
-fi
-
-if [ -z "$KNOWN_HOSTS" ]; then
-    echo "::error::SSH_KNOWN_HOSTS secret is missing"
-fi
-
-if [ -z "$SSH_KEY" ] || [ -z "$KNOWN_HOSTS" ]; then
-    exit 1
-fi
-
-echo "Both SSH secrets are available"
-
-          printf '%s\n' "$SSH_KEY" | tr -d '\r' > "$HOME/.ssh/deploy_key"
-          printf '%s\n' "$KNOWN_HOSTS" | tr -d '\r' > "$HOME/.ssh/known_hosts"
-
-          chmod 600 "$HOME/.ssh/deploy_key"
-          chmod 600 "$HOME/.ssh/known_hosts"
-
-          if [ "$SSH_PORT" = "22" ]; then
-            HOST_ENTRY="$SSH_HOST"
-          else
-            HOST_ENTRY="[$SSH_HOST]:$SSH_PORT"
-          fi
-
-          echo "Checking host entry: $HOST_ENTRY"
-
-          ssh-keygen -F "$HOST_ENTRY" \
-            -f "$HOME/.ssh/known_hosts" > /dev/null
-
-          ssh-keygen -lf "$HOME/.ssh/known_hosts"
-
-          echo "HOST KEY FOUND"
-
-          ssh -F /dev/null \
-            -i "$HOME/.ssh/deploy_key" \
-            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
-            -o StrictHostKeyChecking=yes \
-            -o HostKeyAlgorithms=ssh-ed25519 \
-            -o BatchMode=yes \
-            -o IdentitiesOnly=yes \
-            -o ConnectTimeout=15 \
-            -p "$SSH_PORT" \
-            "$SSH_USER@$SSH_HOST" \
-            'hostname && id && test -w /opt/host-panel-deploy && echo "DEPLOYMENT READY"'
-
-      - name: Cleanup
-        if: always()
-        run: rm -f "$HOME/.ssh/deploy_key"
+        run: bash deployment/send-release.sh probe

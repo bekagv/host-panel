@@ -5,11 +5,13 @@ on:
     paths:
       - 'deployment/**'
       - '.github/workflows/deploy*.yml'
+      - '.github/workflows/test-connection.yml'
   push:
     branches: [main]
     paths:
       - 'deployment/**'
       - '.github/workflows/deploy*.yml'
+      - '.github/workflows/test-connection.yml'
 
 permissions:
   contents: read

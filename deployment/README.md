@@ -22,72 +22,79 @@ sources. The signing key stays with the release operator.
    keys out of band. Every authorized copy of the deployment key must use the
    forced command below. If the current key grants interactive or privileged
    access, replace the authorization on the host or rotate the existing secret
-   to a dedicated key. The legacy manual connection workflows expect an
-   interactive command and will fail with the restricted deployment key.
+   to a dedicated key. The **Test Server Connections** workflow exercises
+   the restricted executor using its `probe` command.
 
-## Bootstrap each host during a maintenance window
+## Install the protected executor
 
-Install from a reviewed checkout as an administrator. The executor expects Linux,
-Python 3.11+, OpenSSH, sudo, systemd and GnuPG. The controller additionally needs
-curl, PHP CLI and an existing healthy local PHP/web stack. The node package
-targets Linux amd64 and uses the existing `host-node.service`.
+Run the applicable command from the root of a reviewed checkout on each host.
+Supply the existing dedicated SSH account configured as `SSH_USER`. Export the
+designated, independently verified release signing public key into
+`/root/host-panel-release.gpg` using `gpg --export FULL_FINGERPRINT` on a trusted
+machine. The file should contain only the intended signing key and its subkeys.
+Keep the private signing key off runners and servers. Rotation requires an
+administrator to verify and replace the pinned public key on both hosts.
 
-Install these files and directories with root ownership. The SSH deployment user
-must have no write access to these paths or their ancestors.
+Linux hosts need OpenSSH, sudo, systemd, GnuPG `gpgv`, and a distribution
+Python 3.11 or newer. On Enterprise Linux with an older default Python, install
+the versioned Python 3.11 package. The installer selects a supported
+interpreter. The controller also needs PHP CLI at `/usr/bin/php` and curl. The
+node needs Linux amd64 and the existing `hostnode` service account.
+
+**Controller** (replace `hostdeploy`, `www-data`, `php8.4-fpm.service` and
+`3000` with the dedicated SSH user, application user, reloadable unit and
+loopback port for your installation):
 
 ```sh
-install -d -o root -g root -m 0700 /etc/host-panel-deploy
-install -d -o root -g root -m 0755 /opt/host-panel-deploy
-install -d -o root -g root -m 0755 /opt/host-panel-deploy/releases
-install -o root -g root -m 0755 deployment/host-panel-deploy /usr/local/sbin/host-panel-deploy
-install -o root -g root -m 0755 deployment/ssh-entrypoint.sh /usr/local/sbin/host-panel-deploy-ssh
+sudo bash deployment/install-executor.sh controller hostdeploy /root/host-panel-release.gpg www-data php8.4-fpm.service 3000
 ```
 
-Install the independently verified release signing public key as a binary
-OpenPGP keyring at `/etc/host-panel-deploy/release.gpg`. Export only the
-designated key via `gpg --export FULL_FINGERPRINT` and verify its fingerprint
-out of band. Every key in this keyring can authorize deployment. Keep signing
-and deployment keys separate. Handle revocation and rotation on each host.
+**Hosting node** (replace `hostdeploy` with the node's dedicated SSH user):
 
-Use a dedicated, unprivileged SSH account with a root-managed authorized-keys
-file. In its SSH policy, disable password authentication, forwarding, PTY,
-user rc, and additional authentication key sources. Restrict the account's
-`AcceptEnv` and disallow `PermitUserEnvironment`. Scope its only deploy key to
-this command in authorized keys:
+```sh
+sudo bash deployment/install-executor.sh node-nj-01 hostdeploy /root/host-panel-release.gpg
+```
+
+The installer provisions the executor, target policy, pinned keyring, lock and
+exact sudo rules. It leaves live applications, SSH daemon settings, service
+units, and deployment pointers as they are. After reviewing an existing policy
+or sudoers drop-in, an administrator can replace that file before running the
+installer again. Keep `/opt/host-panel-deploy`, `/etc/host-panel-deploy` and
+the installed executables under root control, including their parents.
+
+Use a dedicated non-root SSH account and a root-managed authorized-keys file.
+Restrict sshd to that key source for this account. Disable password authentication,
+forwarding, PTY, user rc, and user-controlled environment variables. In the
+account's authorized-keys file, add the existing deploy public key with the
+following forced command, and remove unrestricted authorizations for it:
 
 ```text
 restrict,command="/usr/local/sbin/host-panel-deploy-ssh" ssh-ed25519 PUBLIC_DEPLOY_KEY
 ```
 
-Add a root-owned sudoers drop-in with `visudo -f /etc/sudoers.d/host-panel-deploy`.
-Replace `DEPLOY_USER` with the account name. The empty quoted argument limits
-sudo to an invocation with zero arguments.
+The key can invoke precisely `probe`, `dry-run` and `deploy`. Administrator
+recovery is a local root operation. Keep the SSH account out of other sudo and
+service-management roles. Check the effective sshd policy with `sshd -T -C`
+for this account before relying on the forced command.
 
-```text
-DEPLOY_USER ALL=(root) NOPASSWD: /usr/local/sbin/host-panel-deploy ""
-```
+## Adopt the release layout in staging first
 
-For a fresh executor only, initialize `/opt/host-panel-deploy/sequence` to
-`0` and create a root-owned release directory named
-`/opt/host-panel-deploy/releases/baseline`. Set the relative symlink
-`/opt/host-panel-deploy/current` to `releases/baseline` after preparing that
-directory. Preserve the sequence and the current pointer across executor upgrades.
+The installer can run before the release layout is active. When ready to test
+cutover on a staging host, create a root-owned baseline release under
+`/opt/host-panel-deploy/releases/baseline` with the existing known-good files.
+Have the administrator point `/opt/host-panel-deploy/current` to the relative
+target `releases/baseline`. Preserve the sequence and pointer across upgrades.
 
 ### Controller baseline
 
-Back up the existing deployment and database under the site's backup procedure.
-Stabilize the existing production `.env` and storage at
-`/opt/host-panel-deploy/shared/.env` and `/opt/host-panel-deploy/shared/storage`.
-Preserve the exact environment file, including APP_KEY and database settings, its
-access restrictions, and the existing storage data. Both baseline and future
-releases link to the same files. For a live migration to this layout, stop writers
-while moving persistent state and ensure the application user can access the
-result. Keep a single source of truth for production state. Initialize Laravel's
-usual writable storage directories as the app user if they are missing.
+Back up the deployment and database according to the site's existing procedure.
+Keep the original file at `/var/www/.env` and the original directory at
+`/var/www/storage`. The release symlinks point directly to these paths, preserving
+the file inode, APP_KEY, database settings, and storage. Verify the service user
+can read the original environment and use the existing storage directories.
 
 Put a known-good controller tree with its working dependencies and frontend
-assets in the baseline directory. Link its `.env` and `storage` to the shared
-paths. Set the controller's document root to
+assets in the baseline directory. Link its `.env` to `/var/www/.env` and its `storage` to `/var/www/storage`. Set the controller's document root to
 `/opt/host-panel-deploy/current/public` and account for server-specific
 symlink, PHP OPcache, and SELinux behavior. Provide a loopback listener that
 serves the controller at `/up` and responds with HTTP 200. Create
@@ -97,17 +104,6 @@ and checks this marker for each release to verify the listener resolved the
 selected document root. Configure the local
 web/PHP service to reload its workers and resolve the new release path after a
 switch. Verify these behaviors on staging before adopting the layout in production.
-
-Write `/etc/host-panel-deploy/policy.json` with your actual service and app user:
-
-```json
-{
-  "target": "controller",
-  "app_user": "www-data",
-  "service": "php8.4-fpm.service",
-  "health_url": "http://127.0.0.1:3000/up"
-}
-```
 
 The executor runs `panel:check-phase82` as the application user before switching
 code. Apply database migrations separately under the existing backup procedure.
@@ -128,11 +124,42 @@ active for three consecutive samples. Verify end-to-end heartbeat separately
 in your isolated staging environment. The deploy action does not call the
 node installer or provisioning scripts.
 
-Write `/etc/host-panel-deploy/policy.json`:
+## Verify a release without activating it
 
-```json
-{"target":"node-nj-01"}
-```
+After the reviewed workflow is on `main`, choose **Verify signed release on host
+(dry run)** in GitHub Actions. Select the target environment and enter the full
+revision of its published signed release. The dry run uses the same authenticated
+SSH transport and approval gate as deployment. It verifies the manifest
+signature, SHA-256, sequence and ZIP contents in a temporary directory. It also
+checks the active release layout and health. On the controller it checks the
+original environment and storage, the reload capability and the local health
+and document-root marker. On the node it checks the executable link, enrollment
+file readability as `hostnode`, account, running PID and service status.
+
+The dry run executes no candidate code, reloads no services and leaves both the
+active pointer and release sequence in place. A pending recovery blocks the
+dry run. An administrator handles recovery explicitly. The **Test Server
+Connections** workflow runs the readiness checks alone. Review the server's
+compatibility with the required layout in staging before running either workflow
+against production.
+
+## Production state and compatibility
+
+| State | Executor behavior |
+| --- | --- |
+| `/var/www/.env`, APP_KEY and database settings | Symlink to the original file and check readability as the service user. |
+| Existing databases and controller storage | Reuse `/var/www/storage` and perform a read-only schema check during live controller activation. Migrations remain a separate operation. |
+| Customer directories under `/home/hpc*` | Leave provisioning and home directories outside the executor. |
+| `/var/lib/hostnode/host-node/config.json` | Check readability as `hostnode` without loading or replacing credentials. |
+| SSL certificates and LiteSpeed configuration | Leave certificate paths, renewal hooks, listeners, vhosts and service configuration outside the executor. Node health checks use service status only. |
+
+The controller preparation command runs signed candidate code under the app
+user during deployment. The deployed applications retain the permissions of
+their service accounts, so sign only reviewed code and dependencies. Verify
+PHP CLI and web SAPI versions, unit names, SELinux policy, loopback routing, and
+the legacy node service layout on staging. The node readiness check expects
+`host-node.service`, `lshttpd.service`, and `mysqld.service`, as used by the
+Phase 8.2 installation notes.
 
 ## Prepare and request a release
 
