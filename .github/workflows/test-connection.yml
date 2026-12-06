@@ -1,3 +1,4 @@
+
 name: Test Server Connections
 
 on:
@@ -8,23 +9,138 @@ permissions:
 
 jobs:
   connectivity:
-    if: github.ref == 'refs/heads/main'
+    name: Test ${{ matrix.target }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
+
     strategy:
       fail-fast: false
       matrix:
-        target: [controller, node-nj-01]
+        target:
+          - controller
+          - node-nj-01
+
     environment: ${{ matrix.target }}
+
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          persist-credentials: false
-      - name: Probe protected executor
+      - name: Validate environment configuration
         env:
           SSH_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
           KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
           SSH_HOST: ${{ vars.SSH_HOST }}
           SSH_PORT: ${{ vars.SSH_PORT }}
           SSH_USER: ${{ vars.SSH_USER }}
-        run: bash deployment/send-release.sh probe
+        run: |
+          set -euo pipefail
+
+          FAILED=0
+
+          if [ -z "$SSH_KEY" ]; then
+            echo "::error::SSH_PRIVATE_KEY secret is missing"
+            FAILED=1
+          else
+            echo "SSH_PRIVATE_KEY: AVAILABLE"
+          fi
+
+          if [ -z "$KNOWN_HOSTS" ]; then
+            echo "::error::SSH_KNOWN_HOSTS secret is missing"
+            FAILED=1
+          else
+            echo "SSH_KNOWN_HOSTS: AVAILABLE"
+          fi
+
+          if [ -z "$SSH_HOST" ]; then
+            echo "::error::SSH_HOST variable is missing"
+            FAILED=1
+          fi
+
+          if [ -z "$SSH_PORT" ]; then
+            echo "::error::SSH_PORT variable is missing"
+            FAILED=1
+          fi
+
+          if [ -z "$SSH_USER" ]; then
+            echo "::error::SSH_USER variable is missing"
+            FAILED=1
+          fi
+
+          if [ "$FAILED" -ne 0 ]; then
+            exit 1
+          fi
+
+          echo "Environment configuration OK"
+
+      - name: Configure SSH
+        env:
+          SSH_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+          SSH_HOST: ${{ vars.SSH_HOST }}
+          SSH_PORT: ${{ vars.SSH_PORT }}
+        run: |
+          set -euo pipefail
+
+          install -d -m 700 "$HOME/.ssh"
+
+          printf '%s\n' "$SSH_KEY" | tr -d '\r' > "$HOME/.ssh/deploy_key"
+          printf '%s\n' "$KNOWN_HOSTS" | tr -d '\r' > "$HOME/.ssh/known_hosts"
+
+          chmod 600 "$HOME/.ssh/deploy_key"
+          chmod 600 "$HOME/.ssh/known_hosts"
+
+          if [ "$SSH_PORT" = "22" ]; then
+            HOST_ENTRY="$SSH_HOST"
+          else
+            HOST_ENTRY="[$SSH_HOST]:$SSH_PORT"
+          fi
+
+          echo "Checking SSH host entry: $HOST_ENTRY"
+
+          if ! ssh-keygen -F "$HOST_ENTRY" \
+            -f "$HOME/.ssh/known_hosts" > /dev/null; then
+            echo "::error::Matching SSH host key not found"
+            exit 1
+          fi
+
+          echo "SSH HOST KEY FOUND"
+
+          ssh-keygen -lf "$HOME/.ssh/known_hosts"
+
+          if ! ssh-keygen -y -P "" \
+            -f "$HOME/.ssh/deploy_key" > /dev/null; then
+            echo "::error::Invalid or passphrase-protected deployment key"
+            exit 1
+          fi
+
+          echo "SSH PRIVATE KEY VALID"
+
+      - name: Test server connection
+        env:
+          SSH_HOST: ${{ vars.SSH_HOST }}
+          SSH_PORT: ${{ vars.SSH_PORT }}
+          SSH_USER: ${{ vars.SSH_USER }}
+        run: |
+          set -euo pipefail
+
+          echo "Connecting to $SSH_HOST:$SSH_PORT"
+
+          ssh -F /dev/null \
+            -i "$HOME/.ssh/deploy_key" \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            -o StrictHostKeyChecking=yes \
+            -o HostKeyAlgorithms=ssh-ed25519 \
+            -o BatchMode=yes \
+            -o IdentitiesOnly=yes \
+            -o ConnectTimeout=15 \
+            -p "$SSH_PORT" \
+            "$SSH_USER@$SSH_HOST" \
+            'hostname && id'
+
+      - name: Connection successful
+        run: |
+          echo "SSH CONNECTION SUCCESSFUL"
+
+      - name: Cleanup SSH credentials
+        if: always()
+        run: |
+          rm -f "$HOME/.ssh/deploy_key"
+          rm -f "$HOME/.ssh/known_hosts"
