@@ -23,6 +23,16 @@ checkout you just entered. Have the dedicated SSH account and verified **public*
 release keyring ready. The examples use `hostdeploy` and
 `/root/host-panel-release.gpg`.
 
+If you already have a dedicated non-root SSH deployment account, use its
+username in place of `hostdeploy` in the installer and in GitHub's
+`SSH_USER` setting. Otherwise create the example account on each staging host:
+
+```sh
+id hostdeploy >/dev/null 2>&1 || sudo useradd --create-home --shell /bin/sh hostdeploy
+```
+
+The restricted SSH key setup below authorizes the account to connect.
+
 | Host | Run once |
 | --- | --- |
 | Controller | `sudo bash deployment/install-executor.sh controller hostdeploy /root/host-panel-release.gpg www-data php8.4-fpm.service 3000` |
