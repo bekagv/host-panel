@@ -7,6 +7,9 @@ sources. The signing key stays with the release operator.
 
 ## AlmaLinux host installation
 
+Before installation or web-root adoption, run `sudo bash deployment/check-host.sh`
+to inspect the existing host and report the first missing prerequisite.
+
 From a reviewed checkout run one command on the corresponding host. Use the
 existing `deploy` account and trusted `/etc/host-panel-deploy/release-keyring.gpg`.
 

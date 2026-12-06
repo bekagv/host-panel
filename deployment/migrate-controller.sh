@@ -20,4 +20,6 @@ if [[ $mode == apply ]]; then
     logger -t host-panel-deploy "Migration approved for $revision backup $3"
 fi
 cd "$release"
+# Require the already-initialized application database before invoking migrate.
+/usr/sbin/runuser -u apache -- /usr/bin/php artisan migrate:status --no-interaction >/dev/null
 /usr/sbin/runuser -u apache -- /usr/bin/php artisan migrate --force --no-interaction "${args[@]}"

@@ -26,6 +26,7 @@ jobs:
           persist-credentials: false
       - run: python3 -m unittest discover -s deployment -p 'test_*.py' -v
       - run: find deployment -name '*.sh' -print0 | xargs -0 -n1 bash -n
+      - run: bash deployment/test-signing.sh
       - name: Test atomic activation and rollback through Nginx and PHP-FPM
         run: |
           sudo apt-get update -qq
