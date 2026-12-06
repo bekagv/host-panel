@@ -17,9 +17,10 @@ location ~ /\. {
     deny all;
 }
 location = /_release {
+    root /opt/host-panel-deploy/current;
     allow 127.0.0.1;
     deny all;
     include fastcgi_params;
-    fastcgi_param SCRIPT_FILENAME $realpath_root/../release-health.php;
+    fastcgi_param SCRIPT_FILENAME $realpath_root/release-health.php;
     fastcgi_pass unix:/run/php-fpm/www.sock;
 }

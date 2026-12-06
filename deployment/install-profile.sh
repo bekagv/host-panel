@@ -14,8 +14,8 @@ keyring=/etc/host-panel-deploy/release-keyring.gpg
 gpg --batch --show-keys --with-colons "$keyring" |
     awk -F: '$1=="pub" {primary=1} $1=="fpr" && primary {print $10; primary=0}' |
     grep -Fxq 60C9C138221B22A7EBA1E8F5229D654C9C23AB47
-bash install-executor.sh "$target" deploy "$keyring" "${args[@]}"
 command -v selinuxenabled >/dev/null || { echo "Install libselinux-utils" >&2; exit 1; }
+bash install-executor.sh "$target" deploy "$keyring" "${args[@]}"
 if selinuxenabled; then
     base=/opt/host-panel-deploy/releases
     label() {

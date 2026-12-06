@@ -50,6 +50,20 @@ after approving the build digest. The script validates the ZIP and canonical
 manifest and uses the agent in batch mode. An unavailable or locked signer
 fails the operation. Publish the ZIP, manifest and resulting detached
 signature together. Never give pull request jobs access to the agent socket.
+For unattended signing on an isolated Linux signing machine, create a mode
+0700 spool owned by the release operator. Install the reviewed signing scripts
+together under /opt/host-panel-signer. Schedule
+`/opt/host-panel-signer/sign-approved-releases.sh /srv/host-panel-signing`
+in that account's timer or crontab. The scheduling environment must have access
+to the configured GPG agent. Place only release.zip and release.manifest in a
+private staging directory and atomically rename it into the spool as
+`TARGET.COMMIT.SEQUENCE.REVIEWED_SHA256.approved`. Enqueueing is an administrator
+action. The worker validates the digest and fields, signs, verifies the signing
+fingerprint, then renames the directory with a .signed suffix. It executes no
+code from the archive. Pin the signing subkey in the agent when the token
+supports unattended use, and monitor failures when authorization expires.
+The signed directory supplies the assets for the GitHub release.
+
 Refresh the existing public keyring on the hosts through your trusted
 administration channel if a new signing subkey is introduced.
 
@@ -85,35 +99,11 @@ A code rollback does not reverse schema changes.
 
 ## Install the protected executor
 
-Run the applicable command from the root of a reviewed checkout on each host.
-Supply the existing dedicated SSH account configured as `SSH_USER`. Export the
-designated, independently verified release signing public key into
-`/root/host-panel-release.gpg` using `gpg --export FULL_FINGERPRINT` on a trusted
-machine. The file should contain only the intended signing key and its subkeys.
-Keep the private signing key off runners and servers. Rotation requires an
-administrator to verify and replace the pinned public key on both hosts.
+Use the two profile commands above from a reviewed checkout. Preserve the
+existing release keyring and its offline primary key. Coordinate any signing
+identity rotation with an update to the pinned fingerprint in the verifier.
 
-Linux hosts need OpenSSH, sudo, systemd, GnuPG `gpgv`, and a distribution
-Python 3.11 or newer. On Enterprise Linux with an older default Python, install
-the versioned Python 3.11 package. The installer selects a supported
-interpreter. The controller also needs PHP CLI at `/usr/bin/php` and curl. The
-node needs Linux amd64 and the existing `hostnode` service account.
-
-**Controller** (replace `hostdeploy`, `www-data`, `php8.4-fpm.service` and
-`3000` with the dedicated SSH user, application user, reloadable unit and
-loopback port for your installation):
-
-```sh
-sudo bash deployment/install-executor.sh controller hostdeploy /root/host-panel-release.gpg www-data php8.4-fpm.service 3000
-```
-
-**Hosting node** (replace `hostdeploy` with the node's dedicated SSH user):
-
-```sh
-sudo bash deployment/install-executor.sh node-nj-01 hostdeploy /root/host-panel-release.gpg
-```
-
-The installer provisions the executor, target policy, pinned keyring, lock and
+The installer provisions the executor, target policy, lock and
 exact sudo rules. It leaves live applications, SSH daemon settings, service
 units, and deployment pointers as they are. After reviewing an existing policy
 or sudoers drop-in, an administrator can replace that file before running the

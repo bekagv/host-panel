@@ -5,6 +5,7 @@ base=$(mktemp -d)
 worker=
 web=
 cleanup() {
+    if [[ $? != 0 ]]; then cat "$base"/{fpm.out,fpm.log,nginx.log} 2>/dev/null || true; fi
     if [[ -n $web ]]; then kill "$web" 2>/dev/null || true; fi
     if [[ -n $worker ]]; then kill "$worker" 2>/dev/null || true; fi
     rm -rf -- "$base"
@@ -30,7 +31,7 @@ worker=$!
 {
     echo "pid $base/nginx.pid; error_log $base/nginx.log; events {} http { client_body_temp_path $base/body; proxy_temp_path $base/proxy; fastcgi_temp_path $base/fastcgi; uwsgi_temp_path $base/uwsgi; scgi_temp_path $base/scgi; access_log off; server { listen 127.0.0.1:18743;"
     sed -e "s|/opt/host-panel-deploy|$base|g" -e "s|/run/php-fpm/www.sock|$base/fpm.sock|g" \
-        -e 's|include fastcgi_params;|include /etc/nginx/fastcgi_params;|' deployment/nginx-controller.conf.example
+        -e "s|include fastcgi_params;|include ${FASTCGI_PARAMS:-/etc/nginx/fastcgi_params};|" deployment/nginx-controller.conf.example
     echo '} }'
 } > "$base/nginx.conf"
 nginx -p "$base" -c "$base/nginx.conf" -g 'daemon off;' &

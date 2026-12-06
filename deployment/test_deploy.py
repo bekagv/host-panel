@@ -209,6 +209,12 @@ class DeploymentTests(unittest.TestCase):
             self.invoke(check)
         self.assertEqual((self.root / "pending").read_text(), "releases/baseline\n")
 
+    def test_rejects_valid_signature_from_unpinned_key(self):
+        self.signed_payload()
+        with patch.object(executor, "SIGNER", "0" * 40):
+            with self.assertRaisesRegex(executor.DeploymentError, "signature failed"):
+                executor.verify(self.incoming, self.target)
+
     def test_rejects_tampering_and_wrong_target(self):
         self.signed_payload()
         with self.assertRaisesRegex(executor.DeploymentError, "different host"):
