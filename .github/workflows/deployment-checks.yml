@@ -26,3 +26,9 @@ jobs:
           persist-credentials: false
       - run: python3 -m unittest discover -s deployment -p 'test_*.py' -v
       - run: find deployment -name '*.sh' -print0 | xargs -0 -n1 bash -n
+      - name: Test atomic activation and rollback through Nginx and PHP-FPM
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y nginx php-fpm
+          fpm=$(find /usr/sbin -maxdepth 1 -name 'php-fpm[0-9]*' | sort -V | tail -1)
+          bash deployment/test-nginx-fpm.sh "$fpm"

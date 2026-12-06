@@ -5,66 +5,74 @@ protected `main`. Each downloads a prebuilt, signed GitHub release and sends it 
 a dedicated host executor. CI continues to build and test the existing Phase 8.2
 sources. The signing key stays with the release operator.
 
-## Quick install on staging
+## AlmaLinux host installation
 
-On each staging host, use a fresh checkout in your home directory. While PR
-#1 is open, clone its branch explicitly. This requires GitHub read access.
+From a reviewed checkout run one command on the corresponding host. Use the
+existing `deploy` account and trusted `/etc/host-panel-deploy/release-keyring.gpg`.
 
-```sh
-cd ~ &&
-git clone --depth 1 --branch codex/phase82-secure-deployment https://github.com/bekagv/host-panel.git host-panel-setup &&
-cd host-panel-setup &&
-test -f deployment/install-executor.sh
-```
-
-If `~/host-panel-setup` already exists, use a new checkout directory name in
-both the clone and the following `cd` command. Run the installer below from the
-checkout you just entered. Have the dedicated SSH account and verified **public**
-release keyring ready. The examples use `hostdeploy` and
-`/root/host-panel-release.gpg`.
-
-If you already have a dedicated non-root SSH deployment account, use its
-username in place of `hostdeploy` in the installer and in GitHub's
-`SSH_USER` setting. Otherwise create the example account on each staging host:
-
-```sh
-id hostdeploy >/dev/null 2>&1 || sudo useradd --create-home --shell /bin/sh hostdeploy
-```
-
-The restricted SSH key setup below authorizes the account to connect.
-
-| Host | Run once |
+| Host | Command |
 | --- | --- |
-| Controller | `sudo bash deployment/install-executor.sh controller hostdeploy /root/host-panel-release.gpg www-data php8.4-fpm.service 3000` |
-| Hosting node | `sudo bash deployment/install-executor.sh node-nj-01 hostdeploy /root/host-panel-release.gpg` |
+| vps3880699 · 162.35.53.166 | `sudo bash deployment/install-controller.sh` |
+| vps3896967 · 206.72.200.114 | `sudo bash deployment/install-node.sh` |
 
-On the controller, use your actual PHP application user, reloadable unit, and
-loopback port in place of the examples `www-data`, `php8.4-fpm.service`, and
-`3000`. The installer checks its prerequisites and sets up the executor,
-keyring, and sudo rule.
+Set each GitHub environment's SSH_HOST to its listed IP, SSH_USER to deploy,
+and SSH_PORT to its existing port. Review the existing restricted SSH key
+authorization and baseline instructions below before enabling any deployment.
+Install AlmaLinux's policycoreutils-python-utils, libselinux-utils, GnuPG,
+Python 3.11+ and the target runtime first. The installers register persistent
+SELinux file contexts for releases and label their files. Keep the existing
+SELinux policy enforcing. Inspect AVC audit events on staging if a custom
+policy denies access.
 
-1. Add the existing SSH public key with the [restricted SSH command](#install-the-protected-executor).
-2. [Set up the baseline](#adopt-the-release-layout-in-staging-first) on each
-   staging host. If the baseline already serves the active application, skip
-   this step.
-3. With GitHub configured to target **staging hosts**, run **Test Server
-   Connections**, then **Verify signed release on host (dry run)** against a
-   [published signed release](#prepare-and-request-a-release).
+The controller policy uses apache, PHP 8.4, php-fpm.service and a loopback
+HTTP health endpoint on port 80. Adapt the supplied Nginx location fragment
+to the existing vhost and actual FPM socket. Configure that vhost to handle
+loopback requests with Host 127.0.0.1. Keep the original TLS, listener and
+other site directives. For the baseline create `release-health.php` in the
+baseline root containing `<?php echo basename(__DIR__), "\n";`. The readiness
+probe compares both the static marker and the PHP worker's release directory.
+Nginx passes the resolved release path to FPM on every request. Test config
+and perform the initial web-root switch separately under maintenance control.
 
-Stop after the dry run for installation verification. The installer leaves
-the running applications and release pointers in place. The two manual
-workflows are available after the reviewed workflow definitions reach `main`.
+After installation and baseline adoption run
+`sudo -u deploy sudo -n /usr/local/sbin/host-panel-deploy --probe`.
+The probe checks the original environment and storage metadata without reading
+credentials, modifying the schema, reloading a service or switching releases.
+
+## Automated signing and controlled migrations
+
+On an isolated signing machine provision a signing-capable subkey certified
+by primary fingerprint `60C9C138221B22A7EBA1E8F5229D654C9C23AB47` on a
+hardware token or isolated gpg-agent. Keep the primary private key offline.
+An operator-authorized local queue or release scheduler calls
+`deployment/sign-release.sh TARGET COMMIT SEQUENCE REVIEWED_SHA256 DIRECTORY`
+after approving the build digest. The script validates the ZIP and canonical
+manifest and uses the agent in batch mode. An unavailable or locked signer
+fails the operation. Publish the ZIP, manifest and resulting detached
+signature together. Never give pull request jobs access to the agent socket.
+Refresh the existing public keyring on the hosts through your trusted
+administration channel if a new signing subkey is introduced.
+
+Future backward-compatible migrations run separately on the controller.
+Preview the active revision with
+`sudo bash deployment/migrate-controller.sh preview FULL_ACTIVE_SHA`.
+Review the migration code and test on a restored database copy first.
+After verifying a restorable backup, authorize application locally with
+`sudo bash deployment/migrate-controller.sh apply FULL_ACTIVE_SHA VERIFIED_BACKUP_ID`.
+Both commands lock against deployments and use apache and the existing
+environment. The backup ID records the administrator's attestation.
+A code rollback does not reverse schema changes.
 
 ## Configure GitHub
 
-1. Protect `main` with pull request reviews and required CI checks. Restrict
+1. Protect `main` with required CI checks and restricted writes. Restrict
    bypasses. Require review of changes to `.github/workflows/`, `deployment/`,
    and the release request files. Restrict who can publish releases and protect
    the `deploy-*` release tags.
 2. In **Settings → Environments**, configure required reviewers for both
-   **controller** and **node-nj-01**, enable **Prevent self-review**, disable
+   **controller** and **node-nj-01**, disable **Prevent self-review** for the sole administrator, disable
    administrator bypass, and restrict deployment branches to `main`. The
-   workflows also verify an independent approval from the run's GitHub review
+   workflows also verify an explicit approval from the run's GitHub review
    history before contacting SSH. A repository plan must support required
    environment reviewers. An unavailable approval history fails the job.
 3. Keep `SSH_PRIVATE_KEY` and `SSH_KNOWN_HOSTS` as environment secrets and supply

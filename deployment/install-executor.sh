@@ -47,7 +47,7 @@ case "$target:$#" in
         ;;
     *) usage ;;
 esac
-[[ -x /usr/bin/gpgv && -x /usr/bin/systemctl && -x /usr/bin/sudo ]] ||
+[[ ( -x /usr/bin/gpgv || -x /usr/bin/gpgv2 ) && -x /usr/bin/systemctl && -x /usr/bin/sudo ]] ||
     { echo 'Install GnuPG gpgv, systemd and sudo first.' >&2; exit 1; }
 
 python=
@@ -99,7 +99,9 @@ ensure_directory "$config" 700
 ensure_directory "$root" 755
 ensure_directory "$root/releases" 755
 ensure_file "$staging/policy" "$config/policy.json" 600
-ensure_file "$keyring" "$config/release.gpg" 600
+if [[ $keyring != "$config/release-keyring.gpg" ]]; then
+    ensure_file "$keyring" "$config/release-keyring.gpg" 600
+fi
 if [[ ! -e $root/sequence && ! -L $root/sequence ]]; then
     printf '0\n' > "$staging/sequence"
     ensure_file "$staging/sequence" "$root/sequence" 600

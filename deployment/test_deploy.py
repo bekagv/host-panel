@@ -36,7 +36,7 @@ class DeploymentTests(unittest.TestCase):
              "--quick-generate-key", "Deployment test <test@example.test>", "ed25519", "sign", "1d"],
             check=True, capture_output=True,
         )
-        with (cls.signing_home / "release.gpg").open("wb") as keyring:
+        with (cls.signing_home / "release-keyring.gpg").open("wb") as keyring:
             subprocess.run(["gpg", "--homedir", cls.keys.name, "--export"],
                            check=True, stdout=keyring)
 
@@ -49,10 +49,14 @@ class DeploymentTests(unittest.TestCase):
         self.archive = self.incoming / "archive"
         config = self.root / "config"
         config.mkdir(mode=0o700)
-        (config / "release.gpg").write_bytes((self.signing_home / "release.gpg").read_bytes())
+        (config / "release-keyring.gpg").write_bytes((self.signing_home / "release-keyring.gpg").read_bytes())
         (config / "policy.json").write_text('{"target":"node-nj-01"}')
         self.enterContext(patch.multiple(
             executor, ROOT=self.root, CONFIG=config,
+            SIGNER=subprocess.check_output(
+                ["gpg", "--homedir", self.keys.name, "--with-colons", "--fingerprint"],
+                text=True,
+            ).split("fpr:::::::::")[1].split(":")[0],
             GPGV=os.getenv("TEST_GPGV", executor.GPGV),
         ))
 
@@ -239,7 +243,7 @@ class DeploymentTests(unittest.TestCase):
                 with self.assertRaisesRegex(executor.DeploymentError, message):
                     executor.extract(self.archive, self.root / f"controller-{index}", "controller")
 
-    def test_approval_guard_requires_an_independent_review_on_first_attempt(self):
+    def test_approval_guard_requires_an_explicit_review_on_first_attempt(self):
         gh = self.root / "gh"
         gh.write_text('#!/bin/sh\nprintf "%s\\n" "$MOCK_HISTORY"\n')
         gh.chmod(0o755)
@@ -251,7 +255,7 @@ class DeploymentTests(unittest.TestCase):
         scenarios = [
             (accepted, "1", 0),
             (accepted, "2", 1),
-            (accepted.replace("reviewer", "Operator"), "1", 1),
+            (accepted.replace("reviewer", "Operator"), "1", 0),
             (accepted.replace("controller", "node-nj-01"), "1", 1),
             (accepted.replace("approved", "rejected"), "1", 1),
             ("[]", "1", 1),

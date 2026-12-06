@@ -1,0 +1,25 @@
+# Merge these locations into the existing controller vhost; preserve TLS and host settings.
+root /opt/host-panel-deploy/current/public;
+index index.php;
+
+location / {
+    try_files $uri $uri/ /index.php?$query_string;
+}
+location = /index.php {
+    include fastcgi_params;
+    fastcgi_param SCRIPT_FILENAME $realpath_root/index.php;
+    fastcgi_pass unix:/run/php-fpm/www.sock;
+}
+location ~ \.php(?:/|$) {
+    return 404;
+}
+location ~ /\. {
+    deny all;
+}
+location = /_release {
+    allow 127.0.0.1;
+    deny all;
+    include fastcgi_params;
+    fastcgi_param SCRIPT_FILENAME $realpath_root/../release-health.php;
+    fastcgi_pass unix:/run/php-fpm/www.sock;
+}
