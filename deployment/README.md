@@ -7,9 +7,20 @@ sources. The signing key stays with the release operator.
 
 ## Quick install on staging
 
-Start from the root of a reviewed checkout on each staging host. Have the
-dedicated SSH account and the verified **public** release keyring ready. The
-commands below assume the account is `hostdeploy` and the keyring is at
+On each staging host, use a fresh checkout in your home directory. While PR
+#1 is open, clone its branch explicitly. This requires GitHub read access.
+
+```sh
+cd ~ &&
+git clone --depth 1 --branch codex/phase82-secure-deployment https://github.com/bekagv/host-panel.git host-panel-setup &&
+cd host-panel-setup &&
+test -f deployment/install-executor.sh
+```
+
+If `~/host-panel-setup` already exists, use a new checkout directory name in
+both the clone and the following `cd` command. Run the installer below from the
+checkout you just entered. Have the dedicated SSH account and verified **public**
+release keyring ready. The examples use `hostdeploy` and
 `/root/host-panel-release.gpg`.
 
 | Host | Run once |
